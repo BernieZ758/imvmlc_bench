@@ -7,7 +7,7 @@ from torch.optim import SGD
 from torch.optim.lr_scheduler import StepLR
 
 from adapters import baseline_context
-from common.io import seed_everything
+from common.io import log_epoch, seed_everything
 from common.metrics import evaluate_multilabel, selection_score
 
 
@@ -187,6 +187,7 @@ def run_fold(
             if score >= best_score:
                 best_score, best_epoch, best_val = score, epoch, val_metrics
                 best_state = copy.deepcopy(model.state_dict())
+            log_epoch('updgd_net', dataset, fold_idx, epoch, cfg['epochs'], val_metrics, best_epoch, time.monotonic() - start_time, every=5)
 
             ratio += growth_rate
             unc, pseudo_labels = _uncertainty(model, cfg['T'], train_loader, dev)

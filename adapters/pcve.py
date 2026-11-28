@@ -6,7 +6,7 @@ import torch
 from torch.optim import Adam
 
 from adapters import baseline_context
-from common.io import seed_everything
+from common.io import log_epoch, seed_everything
 from common.metrics import evaluate_multilabel, selection_score
 
 
@@ -148,6 +148,7 @@ def run_fold(
             if score >= best_score:
                 best_score, best_epoch, best_val = score, epoch, val_metrics
                 best_state = copy.deepcopy(model.state_dict())
+            log_epoch('pcve', dataset, fold_idx, epoch, cfg['epochs'], val_metrics, best_epoch, time.monotonic() - start_time, every=10)
 
         model.load_state_dict(best_state)
         test_metrics = _eval_split(model, test_loader, dev)

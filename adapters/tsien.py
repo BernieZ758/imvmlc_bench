@@ -7,7 +7,7 @@ from torch import nn
 from torch.optim import AdamW
 
 from adapters import baseline_context
-from common.io import seed_everything
+from common.io import log_epoch, seed_everything
 from common.metrics import evaluate_multilabel, selection_score
 
 
@@ -135,6 +135,7 @@ def run_fold(
             best_ep_v = 0
             best_state_v = copy.deepcopy(model_first[v].state_dict())
             m = model_first[v]
+            ep_run_v = 0
             for epoch in range(cfg['epochs']):
                 m.train()
                 for data, label, inc_V_ind, inc_L_ind in train_loader:
@@ -149,6 +150,7 @@ def run_fold(
                     torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
                     opt_first[v].step()
 
+                ep_run_v = epoch + 1
                 train_bce = _eval_first(train_loader, m, v, dev)
                 val_bce = _eval_first(val_loader, m, v, dev)
                 if val_bce < best_bce:
@@ -157,6 +159,11 @@ def run_fold(
                 if train_bce < val_bce and (epoch - best_ep_v > cfg['patience_first']):
                     break
             model_first[v].load_state_dict(best_state_v)
+            print(
+                f'  [tsien/{dataset}/f{fold_idx}] stage1 view {v + 1}/{n_view} done '
+                f'(ep {ep_run_v}, best_bce={best_bce:.4f}, {time.monotonic() - start_time:.1f}s)',
+                flush=True,
+            )
 
         # Stage 2: cross-view fusion & classification
         best_score = -float('inf')
@@ -189,7 +196,10 @@ def run_fold(
             if score >= best_score:
                 best_score, best_epoch, best_val = score, epoch, val_metrics
                 best_state = copy.deepcopy(model_second.state_dict())
-            if epoch > 150 and (epoch - best_epoch > cfg['patience_second']):
+            stopping = epoch > 150 and (epoch - best_epoch > cfg['patience_second'])
+            log_epoch('tsien', dataset, fold_idx, epoch, cfg['epochs'], val_metrics, best_epoch, time.monotonic() - start_time, every=10, force=stopping, prefix='stage2')
+            if stopping:
+                print(f'  [tsien/{dataset}/f{fold_idx}/stage2] early stop at ep {epoch + 1} (best_ep={best_epoch + 1})', flush=True)
                 break
 
         model_second.load_state_dict(best_state)

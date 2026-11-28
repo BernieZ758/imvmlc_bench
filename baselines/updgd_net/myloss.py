@@ -114,7 +114,7 @@ class Loss(nn.Module):
         label_sum = valid_labels_sum.fill_(260.0)
 
         zero_ratio = torch.sum(valid_labels_sum == 0).item() / valid_labels_sum.numel()
-        print(zero_ratio)
+        # print(zero_ratio)
 
         labels1 = (torch.matmul(inc_labels, inc_labels.T) / (valid_labels_sum + 1e-9)).fill_diagonal_(
             0)

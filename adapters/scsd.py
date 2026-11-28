@@ -8,7 +8,7 @@ import torch.nn.functional as F
 from torch.optim import AdamW
 
 from adapters import baseline_context
-from common.io import seed_everything
+from common.io import log_epoch, seed_everything
 from common.metrics import evaluate_multilabel, selection_score
 
 
@@ -176,7 +176,10 @@ def run_fold(
             if score >= best_score:
                 best_score, best_epoch, best_val = score, epoch, val_metrics
                 best_state = copy.deepcopy(model.state_dict())
-            if epoch - best_epoch > cfg.patience:
+            stopping = (epoch - best_epoch) > cfg.patience
+            log_epoch('scsd', dataset, fold_idx, epoch, cfg.epochs, val_metrics, best_epoch, time.monotonic() - start_time, every=10, force=stopping)
+            if stopping:
+                print(f'  [scsd/{dataset}/f{fold_idx}] early stop at ep {epoch + 1} (best_ep={best_epoch + 1})', flush=True)
                 break
 
         model.load_state_dict(best_state)

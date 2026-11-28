@@ -105,3 +105,31 @@ def seed_everything(seed):
         torch.cuda.manual_seed_all(seed)
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
+
+
+def log_epoch(
+    method,
+    dataset,
+    fold_idx,
+    epoch,
+    total_epochs,
+    val_metrics,
+    best_epoch,
+    elapsed,
+    *,
+    every=10,
+    force=False,
+    prefix=None,
+):
+    """Print flushed epoch progress at epoch 1, every N epochs, final epoch, or early stop."""
+    if not (force or epoch == 0 or (epoch + 1) % every == 0 or (epoch + 1) == total_epochs):
+        return
+    tag = f'{method}/{dataset}/f{fold_idx}' + (f'/{prefix}' if prefix else '')
+    print(
+        f"  [{tag}] ep {epoch + 1}/{total_epochs} | "
+        f"val AP={val_metrics['AP'] * 100:.2f} "
+        f"1-RL={val_metrics['1-RL'] * 100:.2f} "
+        f"AUC={val_metrics['AUC'] * 100:.2f} | "
+        f"best_ep={best_epoch + 1} | {elapsed:.1f}s",
+        flush=True,
+    )
