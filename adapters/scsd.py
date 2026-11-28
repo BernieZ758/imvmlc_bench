@@ -1,5 +1,4 @@
 """Adapter for SCSD (ICLR 2026)."""
-import copy
 from types import SimpleNamespace
 import time
 import numpy as np
@@ -20,7 +19,7 @@ def _eval_split(model, loader, device):
         for data, label, inc_V_ind, _ in loader:
             data = [v.to(device) for v in data]
             inc_V_ind = inc_V_ind.float().to(device)
-            _, pred, _, _, _ = model(data, mask=inc_V_ind)
+            _, pred, _, _, _ = model(data, mask=inc_V_ind, return_recon=False)
             preds.append(pred.cpu().numpy())
             labels.append(label.numpy())
     return evaluate_multilabel(np.concatenate(preds, axis=0), np.concatenate(labels, axis=0))
@@ -115,12 +114,16 @@ def run_fold(
             dep_graph, cfg.tau,
         ).to(dev)
         loss_model = Loss()
-        optimizer = AdamW(get_param_groups(model, weight_decay=cfg.weight_decay), lr=cfg.lr)
+        param_groups = get_param_groups(model, weight_decay=cfg.weight_decay)
+        try:
+            optimizer = AdamW(param_groups, lr=cfg.lr, fused=(dev.type == 'cuda'))
+        except TypeError:
+            optimizer = AdamW(param_groups, lr=cfg.lr)
 
         best_score = -float('inf')
         best_epoch = 0
         best_val = None
-        best_state = copy.deepcopy(model.state_dict())
+        best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
         start_time = time.monotonic()
         epochs_run = 0
 
@@ -144,8 +147,6 @@ def run_fold(
                 loss_distill = 0.0
                 for v in range(len(pred_list)):
                     valid_mask = inc_V_ind[:, v].unsqueeze(-1)
-                    if valid_mask.sum() == 0:
-                        continue
                     student_pred = pred_list[v]
                     d_loss = F.binary_cross_entropy(student_pred, teacher_pred, reduction='none')
                     d_loss = (d_loss * valid_mask).sum() / (valid_mask.sum() + 1e-9)
@@ -165,7 +166,7 @@ def run_fold(
                 loss_mse = torch.mean(loss_mse / torch.sum(inc_V_ind, dim=1))
                 loss = loss_cl + loss_mse * cfg.alpha + loss_quantize + loss_distill
 
-                optimizer.zero_grad()
+                optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 0.01)
                 optimizer.step()
@@ -175,7 +176,7 @@ def run_fold(
             score = selection_score(val_metrics)
             if score >= best_score:
                 best_score, best_epoch, best_val = score, epoch, val_metrics
-                best_state = copy.deepcopy(model.state_dict())
+                best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
             stopping = (epoch - best_epoch) > cfg.patience
             log_epoch('scsd', dataset, fold_idx, epoch, cfg.epochs, val_metrics, best_epoch, time.monotonic() - start_time, every=10, force=stopping)
             if stopping:

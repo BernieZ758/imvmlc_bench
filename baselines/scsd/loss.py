@@ -7,12 +7,8 @@ class Loss(nn.Module):
         self.criterion = nn.CrossEntropyLoss(reduction="sum")
 
     def weighted_BCE_loss(self,pred,label,inc_L_ind,reduction='mean'):
-        assert torch.sum(torch.isnan(torch.log(pred))).item() == 0
-        assert torch.sum(torch.isnan(torch.log(1 - pred + 1e-5))).item() == 0
         res=torch.abs((label.mul(torch.log(pred + 1e-5)) \
                                                 + (1-label).mul(torch.log(1 - pred + 1e-5))).mul(inc_L_ind))
-        assert torch.sum(torch.isnan(res)).item() == 0
-        assert torch.sum(torch.isinf(res)).item() == 0
 
         if reduction=='mean':
             return torch.sum(res)/torch.sum(inc_L_ind)
@@ -22,9 +18,7 @@ class Loss(nn.Module):
             return res
 
     def weighted_wmse_loss_sum(self,input, target, weight, reduction='mean'):
-        ret = (torch.diag(weight).mm(target - input)) ** 2
-        if torch.sum(torch.isnan(ret)).item()>0:
-            print(ret)
+        ret = (weight.unsqueeze(1) * (target - input)) ** 2
         if reduction == 'mean':
             return torch.mean(ret, dim=1)
         elif reduction=='sum':

@@ -129,36 +129,35 @@ class NormEMAVectorQuantizer(nn.Module):
         z = l2norm(z)
         z_flattened = z.reshape(-1, self.codebook_dim)
 
-        self.embedding.init_embed_(z_flattened)
+        with torch.no_grad():
+            self.embedding.init_embed_(z_flattened)
 
-        d = z_flattened.pow(2).sum(dim=1, keepdim=True) + \
-            self.embedding.weight.pow(2).sum(dim=1) - 2 * \
-            torch.einsum('bd,nd->bn', z_flattened, self.embedding.weight)
+            d = z_flattened.pow(2).sum(dim=1, keepdim=True) + \
+                self.embedding.weight.pow(2).sum(dim=1) - 2 * \
+                torch.mm(z_flattened, self.embedding.weight.t())
 
-        encoding_indices = torch.argmin(d, dim=1)
-        z_q = self.embedding(encoding_indices).view(z.shape)
+            encoding_indices = torch.argmin(d, dim=1)
+            z_q = self.embedding(encoding_indices).view(z.shape)
 
-        encodings = F.one_hot(encoding_indices, self.num_tokens).type(z.dtype)
+            bins = torch.bincount(encoding_indices, minlength=self.num_tokens).to(z.dtype)
 
-        if not self.training:
-            with torch.no_grad():
-                cluster_size = encodings.sum(0)
-                ema_inplace(self.cluster_size, cluster_size, self.decay)
+            if not self.training:
+                ema_inplace(self.cluster_size, bins, self.decay)
 
-        if self.training and self.embedding.update:
+            if self.training and self.embedding.update:
+                ema_inplace(self.cluster_size, bins, self.decay)
 
-            bins = encodings.sum(0)
-            ema_inplace(self.cluster_size, bins, self.decay)
+                zero_mask = (bins == 0)
+                bins_safe = bins.masked_fill(zero_mask, 1.)
 
-            zero_mask = (bins == 0)
-            bins = bins.masked_fill(zero_mask, 1.)
+                embed_sum = torch.zeros(
+                    self.num_tokens, self.codebook_dim, device=z.device, dtype=z.dtype
+                )
+                embed_sum.index_add_(0, encoding_indices, z_flattened)
+                embed_normalized = l2norm(embed_sum / bins_safe.unsqueeze(1))
 
-            embed_sum = z_flattened.t() @ encodings
-            embed_normalized = (embed_sum / bins.unsqueeze(0)).t()
-            embed_normalized = l2norm(embed_normalized)
-
-            embed_normalized = torch.where(zero_mask[..., None], self.embedding.weight, embed_normalized)
-            norm_ema_inplace(self.embedding.weight, embed_normalized, self.decay)
+                embed_normalized = torch.where(zero_mask[..., None], self.embedding.weight, embed_normalized)
+                norm_ema_inplace(self.embedding.weight, embed_normalized, self.decay)
 
         loss = F.mse_loss(z_q.detach(), z)
 

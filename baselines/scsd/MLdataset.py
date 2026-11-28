@@ -66,6 +66,10 @@ class IncDataset(Dataset):
         self.mode = mode
         self.classes_num = labels.shape[1]
         self.d_list = [da.shape[1] for da in inc_mv_data]
+        self._t_mv_data = [torch.tensor(v, dtype=torch.float) for v in self.cur_mv_data]
+        self._t_labels = torch.tensor(self.cur_labels, dtype=torch.float)
+        self._t_inc_V_ind = torch.tensor(self.cur_inc_V_ind, dtype=torch.int32)
+        self._t_inc_L_ind = torch.tensor(self.cur_inc_L_ind, dtype=torch.int32)
 
     def __len__(self):
         if self.mode == 'train':
@@ -75,11 +79,12 @@ class IncDataset(Dataset):
         else: return self.test_sample_num 
     
     def __getitem__(self, index):
-        data = [torch.tensor(v[index],dtype=torch.float) for v in self.cur_mv_data]
-        label = torch.tensor(self.cur_labels[index], dtype=torch.float)
-        inc_V_ind = torch.tensor(self.cur_inc_V_ind[index], dtype=torch.int32)
-        inc_L_ind = torch.tensor(self.cur_inc_L_ind[index], dtype=torch.int32)
-        return data,label,inc_V_ind,inc_L_ind
+        return (
+            [v[index] for v in self._t_mv_data],
+            self._t_labels[index],
+            self._t_inc_V_ind[index],
+            self._t_inc_L_ind[index],
+        )
 
 def getIncDataloader(matdata_path, fold_matdata_path, training_ratio=0.7, val_ratio=0.15, fold_idx=0, mode='train',batch_size=1,num_workers=1,shuffle=False):
     dataset = IncDataset(matdata_path, fold_matdata_path, training_ratio=training_ratio, val_ratio=val_ratio, mode=mode, fold_idx=fold_idx)

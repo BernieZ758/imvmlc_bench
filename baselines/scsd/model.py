@@ -40,7 +40,7 @@ class Net(nn.Module):
     def no_weight_decay(self):
         return {'quantize.embedding.weight'}
 
-    def forward(self, x_list, mask=None):
+    def forward(self, x_list, mask=None, return_recon=True):
         mask = mask.float()
 
         z_list = []
@@ -48,48 +48,40 @@ class Net(nn.Module):
             z_list.append(self.encoders[v](x_list[v]))
 
         packed_z = []
-        view_indices = []
-        sample_indices = []
+        valid_indices = []
+        counts = []
 
         for v in range(len(self.d_list)):
             z_v = z_list[v]
-            valid_idx = (mask[:, v] == 1)
-            idx = valid_idx.nonzero(as_tuple=True)[0]
-            packed_z.append(z_v[valid_idx])
-            view_indices.extend([v] * idx.size(0))
-            sample_indices.extend(idx.tolist())
+            idx = (mask[:, v] == 1).nonzero(as_tuple=True)[0]
+            valid_indices.append(idx)
+            counts.append(idx.size(0))
+            packed_z.append(z_v.index_select(0, idx))
 
         packed_z = torch.cat(packed_z, dim=0)
         num_chunks = self.z_dim // self.codebook_dim
         z_chunks = packed_z.view(-1, num_chunks, self.codebook_dim)
 
-        z_q_all, loss_quantize_total, quantize_indice = self.quantize(z_chunks)
+        z_q_all, loss_quantize_total, _ = self.quantize(z_chunks)
         z_q_all = z_q_all.view(-1, self.z_dim)
-        quantize_indice = quantize_indice.view(-1, self.z_dim//self.codebook_dim)
 
-        zq_list = [torch.zeros_like(z_list[v]) for v in range(len(self.d_list))]
-        indice_list = [torch.full((z_list[v].shape[0], quantize_indice.shape[1]),
-                                  fill_value=-1,
-                                  dtype=quantize_indice.dtype,
-                                  device=quantize_indice.device)
-                       for v in range(len(self.d_list))]
-        for i in range(z_q_all.size(0)):
-            v = view_indices[i]
-            b = sample_indices[i]
-            zq_list[v].index_copy_(
-                0,
-                torch.tensor([b], device=z_q_all.device),
-                z_q_all[i].unsqueeze(0)
-            )
-            indice_list[v][b] = quantize_indice[i]
-
-        xrec_list = []
+        zq_chunks = torch.split(z_q_all, counts, dim=0)
+        zq_list = []
         for v in range(len(self.d_list)):
-            xr_list = []
-            for j in range(len(self.d_list)):
-                xrs_loc = self.decoders[j](zq_list[v])
-                xr_list.append(xrs_loc)
-            xrec_list.append(xr_list)
+            zq_v = torch.zeros_like(z_list[v])
+            if counts[v] > 0:
+                zq_v = zq_v.index_copy(0, valid_indices[v], zq_chunks[v])
+            zq_list.append(zq_v)
+
+        xrec_list = None
+        if return_recon:
+            xrec_list = []
+            for v in range(len(self.d_list)):
+                xr_list = []
+                for j in range(len(self.d_list)):
+                    xrs_loc = self.decoders[j](zq_list[v])
+                    xr_list.append(xrs_loc)
+                xrec_list.append(xr_list)
 
         pred_list = []
         for v in range(len(self.d_list)):
