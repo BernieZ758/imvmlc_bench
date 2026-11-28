@@ -56,6 +56,7 @@ def run_fold(
     epochs=None,
     batch_size=None,
     lr=None,
+    patience=None,
     seed=42,
     num_workers=0,
     training_ratio=0.7,
@@ -87,7 +88,7 @@ def run_fold(
             'gamma': gamma_map.get(dataset, 15.0),
             'theta': 0.8,
             'patience_first': 50,
-            'patience_second': 60,
+            'patience_second': int(patience if patience is not None else 60),
         }
 
         train_loader, train_ds = MLdataset.getIncDataloader(
@@ -196,7 +197,7 @@ def run_fold(
             if score >= best_score:
                 best_score, best_epoch, best_val = score, epoch, val_metrics
                 best_state = copy.deepcopy(model_second.state_dict())
-            stopping = epoch > 150 and (epoch - best_epoch > cfg['patience_second'])
+            stopping = cfg['patience_second'] > 0 and epoch > 150 and (epoch - best_epoch > cfg['patience_second'])
             log_epoch('tsien', dataset, fold_idx, epoch, cfg['epochs'], val_metrics, best_epoch, time.monotonic() - start_time, every=10, force=stopping, prefix='stage2')
             if stopping:
                 print(f'  [tsien/{dataset}/f{fold_idx}/stage2] early stop at ep {epoch + 1} (best_ep={best_epoch + 1})', flush=True)

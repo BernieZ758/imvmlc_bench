@@ -74,6 +74,7 @@ def run_fold(
     epochs=None,
     batch_size=None,
     lr=None,
+    patience=None,
     seed=42,
     num_workers=0,
     training_ratio=0.7,
@@ -92,6 +93,7 @@ def run_fold(
             'epochs': int(epochs if epochs is not None else 500),
             'batch_size': int(batch_size if batch_size is not None else 128),
             'lr': float(lr if lr is not None else 0.02),
+            'patience': int(patience if patience is not None else 40),
             'momentum': 0.9,
             'd_model': 512,
             'n_layers': 6,
@@ -145,6 +147,7 @@ def run_fold(
         best_val = None
         best_state = copy.deepcopy(model.state_dict())
         start_time = time.monotonic()
+        epochs_run = 0
 
         for epoch in range(cfg['epochs']):
             model.train()
@@ -182,17 +185,23 @@ def run_fold(
             scheduler.step()
             predict_y = torch.cat(train_preds, dim=0)
 
+            epochs_run = epoch + 1
             val_metrics = _eval_split(model, val_loader, dev)
             score = selection_score(val_metrics)
             if score >= best_score:
                 best_score, best_epoch, best_val = score, epoch, val_metrics
                 best_state = copy.deepcopy(model.state_dict())
-            log_epoch('updgd_net', dataset, fold_idx, epoch, cfg['epochs'], val_metrics, best_epoch, time.monotonic() - start_time, every=5)
+            stopping = cfg['patience'] > 0 and (epoch - best_epoch) >= cfg['patience']
+            log_epoch('updgd_net', dataset, fold_idx, epoch, cfg['epochs'], val_metrics, best_epoch, time.monotonic() - start_time, every=5, force=stopping)
+            if stopping:
+                print(f'  [updgd_net/{dataset}/f{fold_idx}] early stop at ep {epoch + 1} (best_ep={best_epoch + 1})', flush=True)
+                break
 
-            ratio += growth_rate
-            unc, pseudo_labels = _uncertainty(model, cfg['T'], train_loader, dev)
-            g_mask = _pseudo_label_indicator(unc, inverted_inc_L, ratio) * torch.tensor(inverted_inc_L)
-            train_ds.cur_labels = origin_labels + np.multiply(pseudo_labels.numpy(), inverted_inc_L)
+            if epoch + 1 < cfg['epochs']:
+                ratio += growth_rate
+                unc, pseudo_labels = _uncertainty(model, cfg['T'], train_loader, dev)
+                g_mask = _pseudo_label_indicator(unc, inverted_inc_L, ratio) * torch.tensor(inverted_inc_L)
+                train_ds.cur_labels = origin_labels + np.multiply(pseudo_labels.numpy(), inverted_inc_L)
 
         model.load_state_dict(best_state)
         test_metrics = _eval_split(model, test_loader, dev)
@@ -203,7 +212,7 @@ def run_fold(
             'seed': seed,
             'hyperparams': cfg,
             'best_epoch': best_epoch,
-            'epochs_run': cfg['epochs'],
+            'epochs_run': epochs_run,
             'elapsed_seconds': round(time.monotonic() - start_time, 2),
             'validation': best_val,
             'test': test_metrics,

@@ -33,6 +33,7 @@ def run_fold(
     epochs=None,
     batch_size=None,
     lr=None,
+    patience=None,
     seed=42,
     num_workers=0,
     training_ratio=0.7,
@@ -52,6 +53,7 @@ def run_fold(
             'pre_epochs': 10,
             'batch_size': int(batch_size if batch_size is not None else 128),
             'lr': float(lr if lr is not None else 1e-3),
+            'patience': int(patience if patience is not None else 30),
             'z_dim': 512,
             'alpha': 1.0,
             'beta': 1.0,
@@ -92,6 +94,7 @@ def run_fold(
         best_val = None
         best_state = copy.deepcopy(model.state_dict())
         start_time = time.monotonic()
+        epochs_run = 0
 
         for epoch in range(cfg['epochs']):
             model.train()
@@ -143,12 +146,17 @@ def run_fold(
                 loss.backward()
                 optimizer.step()
 
+            epochs_run = epoch + 1
             val_metrics = _eval_split(model, val_loader, dev)
             score = selection_score(val_metrics)
             if score >= best_score:
                 best_score, best_epoch, best_val = score, epoch, val_metrics
                 best_state = copy.deepcopy(model.state_dict())
-            log_epoch('pcve', dataset, fold_idx, epoch, cfg['epochs'], val_metrics, best_epoch, time.monotonic() - start_time, every=10)
+            stopping = cfg['patience'] > 0 and epoch >= cfg['pre_epochs'] and (epoch - best_epoch) >= cfg['patience']
+            log_epoch('pcve', dataset, fold_idx, epoch, cfg['epochs'], val_metrics, best_epoch, time.monotonic() - start_time, every=10, force=stopping)
+            if stopping:
+                print(f'  [pcve/{dataset}/f{fold_idx}] early stop at ep {epoch + 1} (best_ep={best_epoch + 1})', flush=True)
+                break
 
         model.load_state_dict(best_state)
         test_metrics = _eval_split(model, test_loader, dev)
@@ -159,7 +167,7 @@ def run_fold(
             'seed': seed,
             'hyperparams': cfg,
             'best_epoch': best_epoch,
-            'epochs_run': cfg['epochs'],
+            'epochs_run': epochs_run,
             'elapsed_seconds': round(time.monotonic() - start_time, 2),
             'validation': best_val,
             'test': test_metrics,

@@ -34,6 +34,7 @@ def run_fold(
     epochs=None,
     batch_size=None,
     lr=None,
+    patience=None,
     seed=42,
     num_workers=0,
     training_ratio=0.7,
@@ -73,6 +74,8 @@ def run_fold(
             cfg.batch_size = int(batch_size)
         if lr is not None:
             cfg.lr = float(lr)
+        if patience is not None:
+            cfg.patience = int(patience)
         hidden_dim = []
         current = cfg.z_dim * 4
         for _ in range(cfg.hidden_size):
@@ -177,7 +180,7 @@ def run_fold(
             if score >= best_score:
                 best_score, best_epoch, best_val = score, epoch, val_metrics
                 best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-            stopping = (epoch - best_epoch) > cfg.patience
+            stopping = cfg.patience > 0 and (epoch - best_epoch) > cfg.patience
             log_epoch('scsd', dataset, fold_idx, epoch, cfg.epochs, val_metrics, best_epoch, time.monotonic() - start_time, every=10, force=stopping)
             if stopping:
                 print(f'  [scsd/{dataset}/f{fold_idx}] early stop at ep {epoch + 1} (best_ep={best_epoch + 1})', flush=True)

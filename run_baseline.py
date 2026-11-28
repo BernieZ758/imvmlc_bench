@@ -45,6 +45,7 @@ def main():
     parser.add_argument('--epochs', type=int, default=None)
     parser.add_argument('--batch_size', type=int, default=None)
     parser.add_argument('--lr', type=float, default=None)
+    parser.add_argument('--patience', type=int, default=None, help='Early stopping patience in epochs (<=0 disables; default is method-specific)')
     parser.add_argument('--seed_base', type=int, default=42)
     parser.add_argument('--num_workers', type=int, default=0)
     parser.add_argument('--device', default='auto')
@@ -92,6 +93,7 @@ def main():
                         epochs=args.epochs,
                         batch_size=args.batch_size,
                         lr=args.lr,
+                        patience=args.patience,
                         seed=args.seed_base + fold,
                         num_workers=args.num_workers,
                         training_ratio=args.training_sample_ratio,
