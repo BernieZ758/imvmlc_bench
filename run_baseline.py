@@ -1,5 +1,6 @@
 """Unified CLI runner for all 8 dual-missing iMvMLC baselines."""
 import argparse
+import gc
 import json
 from pathlib import Path
 import sys
@@ -116,6 +117,10 @@ def main():
                     failures.append(f'{method}/{dataset}/fold{fold}: {exc}')
                     if not args.continue_on_error:
                         raise
+                finally:
+                    gc.collect()
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
 
     if args.summarize:
         setting = setting_tag(args.mask_view_ratio, args.mask_label_ratio, args.training_sample_ratio)

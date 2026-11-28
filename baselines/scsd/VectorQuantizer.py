@@ -132,11 +132,15 @@ class NormEMAVectorQuantizer(nn.Module):
         with torch.no_grad():
             self.embedding.init_embed_(z_flattened)
 
-            d = z_flattened.pow(2).sum(dim=1, keepdim=True) + \
-                self.embedding.weight.pow(2).sum(dim=1) - 2 * \
-                torch.mm(z_flattened, self.embedding.weight.t())
-
-            encoding_indices = torch.argmin(d, dim=1)
+            w = self.embedding.weight
+            w_sq = w.pow(2).sum(dim=1)
+            n_flat = z_flattened.size(0)
+            encoding_indices = torch.empty(n_flat, dtype=torch.long, device=z.device)
+            chunk_size = 8192
+            for start in range(0, n_flat, chunk_size):
+                zf = z_flattened[start:start + chunk_size]
+                d_chunk = zf.pow(2).sum(dim=1, keepdim=True) + w_sq - 2.0 * torch.mm(zf, w.t())
+                encoding_indices[start:start + chunk_size] = torch.argmin(d_chunk, dim=1)
             z_q = self.embedding(encoding_indices).view(z.shape)
 
             bins = torch.bincount(encoding_indices, minlength=self.num_tokens).to(z.dtype)
