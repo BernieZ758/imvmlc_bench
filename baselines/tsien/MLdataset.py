@@ -35,49 +35,8 @@ def loadMvMlDataFromMat(mat_path):
 
 
 def loadMfDIMvMlDataFromMat(mat_path, fold_mat_path, fold_idx=0):
-    # load multiple folds double incomplete multi-view multi-label data and labels
-    # mark sure the out dimension is n x d, where n is the number of samples
-    data = scipy.io.loadmat(mat_path)
-    datafold = scipy.io.loadmat(fold_mat_path)
-    # multi-view data labels
-    mv_data = data['X'][0]
-    labels = data['label']
-    labels = labels.astype(np.float32)
-    if labels.min() == -1:
-        labels = (labels + 1) * 0.5
-    if labels.shape[0] in mv_data[0].shape:
-        total_sample_num = labels.shape[0]
-    elif labels.shape[1] in mv_data[0].shape:
-        total_sample_num = labels.shape[0]
-    if total_sample_num != mv_data[0].shape[0]:
-        mv_data = [v_data.T for v_data in mv_data]
-    if total_sample_num != labels.shape[0]:
-        labels = labels.T
-    assert mv_data[0].shape[0] == labels.shape[0] == total_sample_num
-
-    folds_data = datafold['folds_data']
-    folds_label = datafold['folds_label']
-    folds_sample_index = datafold['folds_sample_index']
-    # incomplete data, label and random_sample index
-    inc_view_indicator = np.array(folds_data[0, fold_idx], 'int32')
-    inc_label_indicator = np.array(folds_label[0, fold_idx], 'int32')  # incomplete label index
-    sample_index = np.array(folds_sample_index[0, fold_idx], 'int32').reshape(-1) - 1  # index start from 0
-    labels, inc_view_indicator, inc_label_indicator = labels[sample_index], inc_view_indicator[sample_index], \
-    inc_label_indicator[sample_index]
-    mv_data = [v_data[sample_index, :] for v, v_data in enumerate(mv_data)]
-
-    assert inc_view_indicator.shape[0] == inc_label_indicator.shape[0] == sample_index.shape[0] == labels.shape[0]
-    # incomplete data construction and normalization
-    nor_mv_data = [(StandardScaler().fit_transform(v_data.astype(np.float32))) for v, v_data in enumerate(mv_data)]
-    inc_mv_data = [np.random.randn(v_data.shape[0], v_data.shape[1]) for v_data in nor_mv_data]
-    for v, v_data in enumerate(nor_mv_data):
-        inc_mv_data[v][inc_view_indicator[:, v] == 1, :] = v_data[inc_view_indicator[:, v] == 1, :].copy()
-    # incomplete label construction
-    inc_labels = labels * inc_label_indicator
-    # delete data with all zero label
-    ind00 = labels.sum(axis=1) == 0
-
-    return inc_mv_data, inc_labels, labels, inc_view_indicator, inc_label_indicator, total_sample_num
+    from common.io import load_dual_missing_mat
+    return load_dual_missing_mat(mat_path, fold_mat_path, fold_idx=fold_idx, fill_mode='randn')
 
 
 class ComDataset(Dataset):
@@ -127,26 +86,27 @@ class IncDataset(Dataset):
         self.val_sample_num = math.ceil(total_sample_num * val_ratio)
         self.test_sample_num = total_sample_num - self.train_sample_num - self.val_sample_num
         if mode == 'train':
-            self.cur_mv_data = [v_data[:self.train_sample_num] for v_data in inc_mv_data]
-            self.cur_labels = inc_labels[:self.train_sample_num]
-            self.cur_inc_V_ind = inc_V_ind[:self.train_sample_num]
-            self.cur_inc_L_ind = inc_L_ind[:self.train_sample_num]
+            self.cur_mv_data = [v_data[:self.train_sample_num].copy() for v_data in inc_mv_data]
+            self.cur_labels = inc_labels[:self.train_sample_num].copy()
+            self.cur_inc_V_ind = inc_V_ind[:self.train_sample_num].copy()
+            self.cur_inc_L_ind = inc_L_ind[:self.train_sample_num].copy()
 
         elif mode == 'val':
-            self.cur_mv_data = [v_data[self.train_sample_num:self.train_sample_num + self.val_sample_num] for v_data in
+            self.cur_mv_data = [v_data[self.train_sample_num:self.train_sample_num + self.val_sample_num].copy() for v_data in
                                 inc_mv_data]
-            self.cur_labels = labels[self.train_sample_num:self.train_sample_num + self.val_sample_num]
-            self.cur_inc_V_ind = inc_V_ind[self.train_sample_num:self.train_sample_num + self.val_sample_num]
+            self.cur_labels = labels[self.train_sample_num:self.train_sample_num + self.val_sample_num].copy()
+            self.cur_inc_V_ind = inc_V_ind[self.train_sample_num:self.train_sample_num + self.val_sample_num].copy()
             self.cur_inc_L_ind = np.ones_like(inc_L_ind[self.train_sample_num:self.train_sample_num + self.val_sample_num])
         else:
-            self.cur_mv_data = [v_data[self.train_sample_num + self.val_sample_num:] for v_data in inc_mv_data]
-            self.cur_labels = labels[self.train_sample_num + self.val_sample_num:]
-            self.cur_inc_V_ind = inc_V_ind[self.train_sample_num + self.val_sample_num:]
+            self.cur_mv_data = [v_data[self.train_sample_num + self.val_sample_num:].copy() for v_data in inc_mv_data]
+            self.cur_labels = labels[self.train_sample_num + self.val_sample_num:].copy()
+            self.cur_inc_V_ind = inc_V_ind[self.train_sample_num + self.val_sample_num:].copy()
             self.cur_inc_L_ind = np.ones_like(inc_L_ind[self.train_sample_num + self.val_sample_num:])
 
         self.mode = mode
         self.classes_num = labels.shape[1]
-        self.d_list = [da.shape[1] for da in inc_mv_data]
+        self.d_list = [da.shape[1] for da in self.cur_mv_data]
+        del inc_mv_data
 
     def __len__(self):
         if self.mode == 'train':

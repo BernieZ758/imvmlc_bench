@@ -1,10 +1,13 @@
 """Shared dataset path resolution, fold result I/O, and seeding utilities."""
+import gc
 import json
 import os
 import random
 import tempfile
 from pathlib import Path
 import numpy as np
+import scipy.io
+from sklearn.preprocessing import StandardScaler
 import torch
 
 DATASETS = ('corel5k', 'pascal07', 'espgame', 'iaprtc12', 'mirflickr')
@@ -133,3 +136,61 @@ def log_epoch(
         f"best_ep={best_epoch + 1} | {elapsed:.1f}s",
         flush=True,
     )
+
+
+def load_dual_missing_mat(mat_path, fold_mat_path, fold_idx=0, fill_mode='zero'):
+    """Low-RAM equivalent of loadMfDIMvMlDataFromMat (converts one view at a time to float32)."""
+    data = scipy.io.loadmat(mat_path)
+    raw_views = list(data['X'][0])
+    labels = data['label'].astype(np.float32, copy=False)
+    del data
+
+    if labels.min() == -1:
+        labels = (labels + 1.0) * 0.5
+    if labels.shape[0] in raw_views[0].shape:
+        total_sample_num = labels.shape[0]
+    elif labels.shape[1] in raw_views[0].shape:
+        total_sample_num = labels.shape[1]
+    else:
+        raise ValueError('Label dimensions do not match the number of samples')
+    if total_sample_num != labels.shape[0]:
+        labels = labels.T
+    labels = np.ascontiguousarray(labels, dtype=np.float32)
+
+    datafold = scipy.io.loadmat(fold_mat_path)
+    inc_view_indicator = np.array(datafold['folds_data'][0, fold_idx], dtype=np.int32)
+    inc_label_indicator = np.array(datafold['folds_label'][0, fold_idx], dtype=np.int32)
+    sample_index = np.array(datafold['folds_sample_index'][0, fold_idx], dtype=np.int32).reshape(-1) - 1
+    del datafold
+
+    labels = labels[sample_index]
+    inc_view_indicator = inc_view_indicator[sample_index]
+    inc_label_indicator = inc_label_indicator[sample_index]
+    assert inc_view_indicator.shape[0] == inc_label_indicator.shape[0] == sample_index.shape[0] == labels.shape[0]
+
+    inc_mv_data = []
+    for v in range(len(raw_views)):
+        v_raw = raw_views[v]
+        raw_views[v] = None
+        if v_raw.shape[0] != total_sample_num:
+            v_raw = v_raw.T
+        v_arr = v_raw[sample_index, :].astype(np.float32, copy=False)
+        del v_raw
+        v_arr = StandardScaler(copy=False).fit_transform(v_arr)
+        if v_arr.dtype != np.float32:
+            v_arr = v_arr.astype(np.float32, copy=False)
+        if fill_mode == 'zero':
+            v_arr *= inc_view_indicator[:, v:v + 1]
+        elif fill_mode == 'randn':
+            missing = (inc_view_indicator[:, v] != 1)
+            n_miss = int(missing.sum())
+            if n_miss > 0:
+                v_arr[missing] = np.random.randn(n_miss, v_arr.shape[1]).astype(np.float32)
+        else:
+            raise ValueError(f'Unknown fill_mode: {fill_mode}')
+        inc_mv_data.append(np.ascontiguousarray(v_arr, dtype=np.float32))
+    del raw_views
+
+    inc_labels = (labels * inc_label_indicator).astype(np.float32, copy=False)
+    gc.collect()
+    return inc_mv_data, inc_labels, labels, inc_view_indicator, inc_label_indicator, total_sample_num
