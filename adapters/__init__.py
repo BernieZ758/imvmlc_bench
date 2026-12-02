@@ -16,6 +16,7 @@ METHODS = (
     'updgd_net',
     'tsien',
     'mtd',
+    'lgrl',
 )
 
 BASELINE_MODULES = (
@@ -35,6 +36,9 @@ BASELINE_MODULES = (
     'layers_new',
     'VectorQuantizer',
     'measure',
+    'MLdateset',
+    'evaluate',
+    'train',
 )
 
 
