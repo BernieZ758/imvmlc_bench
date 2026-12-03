@@ -17,6 +17,7 @@ METHODS = (
     'tsien',
     'mtd',
     'lgrl',
+    'drls',
 )
 
 BASELINE_MODULES = (
@@ -39,6 +40,7 @@ BASELINE_MODULES = (
     'MLdateset',
     'evaluate',
     'train',
+    'train_twostage',
 )
 
 
