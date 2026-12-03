@@ -51,12 +51,14 @@ def run_fold(data_path, fold_path, dataset, fold_idx, *, epochs=None,
         upstream.args = SimpleNamespace(**cfg)
         logger = logging.getLogger('drls.upstream')
         seed_everything(seed)
+        fold_data = MLdataset.loadMfDIMvMlDataFromMat(str(data_path), str(fold_path), fold_idx)
         loaders = {}
         for mode in ('train', 'val', 'test'):
             loader, ds = MLdataset.getIncDataloader(
                 str(data_path), str(fold_path), training_ratio=training_ratio,
                 val_ratio=val_ratio, fold_idx=fold_idx, mode=mode,
-                batch_size=cfg['batch_size'], shuffle=mode == 'train', num_workers=num_workers)
+                batch_size=cfg['batch_size'], shuffle=mode == 'train', num_workers=num_workers,
+                fold_data=fold_data)
             loaders[mode] = loader
             if mode == 'train': train_ds = ds
         labels = torch.as_tensor(train_ds.cur_labels, dtype=torch.float32, device=dev)
